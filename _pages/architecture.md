@@ -4,7 +4,7 @@ title: architecture
 permalink: /architecture/
 nav: true
 nav_order: 2
-description: An interactive walk through the prefill stage of a DeepSeek-V2 style LLM — MLA, causal attention and MoE routing.
+description: Pick a model — DeepSeek-V2/V3, Llama 3 70B or Mixtral — and watch a prompt crawl through one transformer block, weight matrix by weight matrix MLA or GQA attention, dense FFN or MoE routing.
 ---
 
 <link rel="stylesheet" href="{{ '/assets/css/architecture.css' | relative_url }}">
@@ -13,21 +13,21 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
 
   <!-- ============================ HERO ============================ -->
   <section class="arch-hero">
-    <span class="arch-eyebrow"><span class="dot"></span> LLM architecture · interactive lab</span>
-    <h1>Inside the <em>prefill</em> of DeepSeek-V2</h1>
+    <span class="arch-eyebrow"><span class="dot"></span> llm architecture · interactive lab</span>
+    <h1>One transformer block, <em>step by step</em></h1>
     <p class="lede">
-      Type a prompt and watch it flow through one transformer block. During <strong>prefill</strong> all prompt tokens are
-      processed in parallel: each position builds a compressed latent (MLA), attends causally to everything before it,
-      then gets routed to a handful of experts (MoE). Everything below is animated step by step.
+      Choose a model, type a prompt, and watch the first token crawl through the block: every weight matrix fills in
+      row by row — the Q, K, V projections, or the MLA compress → cache → expand pair — then causal attention, then the
+      feed-forward part: a dense SwiGLU sandwich for Llama, a router dispatching to experts for the MoE models.
+      The remaining tokens follow the <strong>same weights</strong> in a parallel batch, exactly like a real prefill.
     </p>
-    <div class="arch-stats">
-      <div class="arch-stat"><div class="val">5,120</div><div class="lbl">model dim <small>d_model</small></div></div>
-      <div class="arch-stat"><div class="val">128</div><div class="lbl">attention heads</div></div>
-      <div class="arch-stat"><div class="val">512</div><div class="lbl">KV latent <small>d_c</small></div></div>
-      <div class="arch-stat"><div class="val">160</div><div class="lbl">routed experts</div></div>
-      <div class="arch-stat"><div class="val">6 <small>/ token</small></div><div class="lbl">active experts</div></div>
-      <div class="arch-stat"><div class="val">236B <small>/ 21B</small></div><div class="lbl">total / active params</div></div>
+    <div class="arch-models" id="arch-models">
+      <button class="arch-model" data-model="dsv2"><b>DeepSeek-V2</b><span>MLA · MoE 160 · top-6</span></button>
+      <button class="arch-model" data-model="dsv3"><b>DeepSeek-V3</b><span>MLA · MoE 256 · top-8</span></button>
+      <button class="arch-model" data-model="llama3"><b>Llama 3 70B</b><span>GQA · dense FFN</span></button>
+      <button class="arch-model" data-model="mixtral"><b>Mixtral 8×7B</b><span>GQA · MoE 8 · top-2</span></button>
     </div>
+    <div class="arch-stats" id="arch-stats"></div>
   </section>
 
   <!-- ============================ CONTROLS ============================ -->
@@ -60,9 +60,9 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
         </div>
         <div class="arch-flowchips">
           <span class="arch-flowchip" data-phase="1"><b>1</b> tokenize</span>
-          <span class="arch-flowchip" data-phase="2"><b>2</b> MLA</span>
+          <span class="arch-flowchip" data-phase="2"><b>2</b> weight matrices</span>
           <span class="arch-flowchip" data-phase="3"><b>3</b> attention</span>
-          <span class="arch-flowchip" data-phase="4"><b>4</b> MoE</span>
+          <span class="arch-flowchip" data-phase="4"><b>4</b> ffn · moe</span>
           <span class="arch-flowchip" data-phase="5"><b>5</b> decode</span>
         </div>
       </div>
@@ -78,48 +78,16 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
     <div id="arch-tokens" class="arch-tokenstrip"></div>
   </section>
 
-  <!-- ============================ 2. MLA ============================ -->
+  <!-- ============================ 2. WEIGHT MATRICES ============================ -->
   <section class="arch-panel">
     <div class="arch-panel-head">
-      <div class="arch-panel-title"><span class="arch-num">2</span><h2>Multi-head Latent Attention</h2></div>
-      <span class="arch-sub">compress KV into a small latent, expand it only when needed</span>
+      <div class="arch-panel-title"><span class="arch-num">2</span><h2 id="arch-flow-title">Attention path — the weight matrices</h2></div>
+      <span class="arch-sub">token t0 crawls through every matrix · the rest of the batch follows the same weights</span>
     </div>
-    <div class="arch-pipeline">
-      <div class="arch-node" data-node="h" style="--nc:#e9eefb">
-        <div class="nt">h<sub>t</sub></div><div class="nd">token state<br>d = 5,120</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a1">──▸</span>
-      <div class="arch-node" data-node="down" style="--nc:#a78bfa">
-        <div class="nt">W<sub>D</sub>↓</div><div class="nd">down-proj<br>5,120 → 512</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a2">──▸</span>
-      <div class="arch-node" data-node="latent" style="--nc:#a78bfa">
-        <div class="nt">c<sub>t</sub></div><div class="nd">latent KV<br>512 dims · cached</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a3">──▸</span>
-      <div class="arch-node" data-node="upk" style="--nc:#ff6ba9">
-        <div class="nt">W<sub>UK</sub>↑</div><div class="nd">up-proj<br>512 → 128×128</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a4">──▸</span>
-      <div class="arch-node" data-node="k" style="--nc:#ff6ba9">
-        <div class="nt">K<sub>t</sub></div><div class="nd">keys<br>128 heads</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a6">──▸</span>
-      <div class="arch-node" data-node="upv" style="--nc:#4ade80">
-        <div class="nt">W<sub>UV</sub>↑</div><div class="nd">up-proj<br>512 → V</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a6b">──▸</span>
-      <div class="arch-node" data-node="v" style="--nc:#4ade80">
-        <div class="nt">V<sub>t</sub></div><div class="nd">values<br>128 heads</div>
-      </div>
-      <span class="arch-arrow" data-arrow="a7">──▸</span>
-      <div class="arch-node" data-node="rope" style="--nc:#f9a8d4">
-        <div class="nt">k<sub>R</sub> ⊕ RoPE</div><div class="nd">decoupled rope<br>64 dims</div>
-      </div>
-    </div>
-    <div class="arch-pipe-foot">
-      <span>query path: <b>W<sub>UQ</sub>↑</b> from a 1,536-dim query latent</span>
-      <span>cache per token: <b>512 + 64</b> values instead of <b>32,768</b></span>
+    <div id="arch-flow" class="arch-flow"></div>
+    <div class="arch-flow-foot">
+      <span id="arch-flow-status" class="arch-status"></span>
+      <span id="arch-flow-foot"></span>
     </div>
   </section>
 
@@ -133,11 +101,11 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
       <div>
         <div id="arch-heat" class="arch-heat"></div>
         <div class="arch-legend" style="margin-top:12px">
-          <span><i style="background:#a78bfa"></i> self (diagonal)</span>
-          <span><i style="background:#38e1ff"></i> previous token</span>
-          <span><i style="background:rgba(255,255,255,0.08)"></i> masked (future)</span>
+          <span><i class="sw diag"></i> self (diagonal)</span>
+          <span><i class="sw fill"></i> earlier tokens</span>
+          <span><i class="sw mask"></i> masked (future)</span>
         </div>
-        <p class="arch-hint" style="margin-top:10px">Hover a cell to inspect its score. Click a stage chip above to replay up to that point.</p>
+        <p class="arch-hint" style="margin-top:10px">Hover a cell to inspect its weight. Click a stage chip above to replay up to that point.</p>
       </div>
       <div class="arch-attn-side">
         <div class="arch-focus-card">
@@ -146,32 +114,38 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
           <div class="fc-label" style="margin-bottom:8px">top attended keys</div>
           <div id="arch-focus-bars"></div>
         </div>
-        <div class="arch-note" style="border-color:rgba(56,225,255,.25)">
+        <div class="arch-note">
           <div class="nn">why it matters</div>
-          <p style="font-size:12px">Softmax weights are computed from <code>Q·Kᵀ</code>, then multiply <code>V</code>. Because MLA reconstructs K/V from the cached latent, the huge KV cache of standard MHA disappears.</p>
+          <p style="font-size:12px">Softmax weights from <code>Q·Kᵀ</code> multiply <code>V</code>. MLA reconstructs K/V from a cached 512-dim latent; GQA simply keeps fewer KV heads. Both shrink the cache that limits long-context decoding.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ============================ 4. MoE ============================ -->
+  <!-- ============================ 4. FFN / MOE ============================ -->
   <section class="arch-panel">
     <div class="arch-panel-head">
-      <div class="arch-panel-title"><span class="arch-num">4</span><h2>Mixture of Experts routing</h2></div>
-      <span class="arch-sub">160 routed experts + 1 shared · top-6 per token</span>
+      <div class="arch-panel-title"><span class="arch-num">4</span><h2 id="arch-ffn-title">Feed-forward — dense FFN or sparse MoE</h2></div>
+      <span class="arch-sub">dense SwiGLU for Llama · router + top-k experts for DeepSeek and Mixtral</span>
     </div>
-    <div class="arch-moe-wrap">
+    <div id="arch-ffn-flow" class="arch-flow"></div>
+    <span id="arch-ffn-status" class="arch-status"></span>
+    <div class="arch-moe-wrap" id="arch-moe-wrap">
       <div>
         <div id="arch-expert-map" class="arch-expert-map"></div>
-        <p class="arch-hint" style="margin-top:10px">Each row is a token, each column an expert. Bright cells are the six experts that token activates.</p>
+        <p class="arch-hint" style="margin-top:10px">Each row is a token, each column an expert. Solid cells are the experts that token activates.</p>
       </div>
       <div class="arch-router">
-        <div class="arch-note" style="border-color:rgba(251,191,36,.3)">
-          <div class="nn" style="color:var(--expert)">router · top 6 gates</div>
+        <div class="arch-note">
+          <div class="nn">router · top gates</div>
           <div id="arch-router-bars" class="arch-router-bars" style="margin-top:10px"></div>
         </div>
-        <p class="arch-moe-note">Only ~21B of 236B parameters fire per token. The shared expert always runs; the router picks 6 more from the 160 routed experts.</p>
+        <p class="arch-moe-note" id="arch-moe-note"></p>
       </div>
+    </div>
+    <div class="arch-note" id="arch-dense-note" style="display:none">
+      <div class="nn">dense ffn</div>
+      <p id="arch-dense-note-text" style="font-size:12.5px"></p>
     </div>
   </section>
 
@@ -188,22 +162,19 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
     </div>
     <div class="arch-compare-grid" style="margin-top:20px">
       <div class="arch-compare-card mha">
-        <h4>standard MHA · KV cache / token / layer</h4>
-        <div class="arch-numline">32,768 <small>values (K + V)</small></div>
-        <div class="arch-bigbar"><i id="arch-bar-mha" style="width:100%"></i></div>
-        <span class="arch-sub">128 heads × 128 dims × 2</span>
+        <h4>full MHA · KV cache / token / layer</h4>
+        <div class="arch-numline"><span id="arch-mha-count">32,768</span> <small>values (K + V)</small></div>
+        <div class="arch-bigbar"><i id="arch-bar-mha"></i></div>
+        <span class="arch-sub" id="arch-mha-sub">every head keeps its own K and V</span>
       </div>
-      <div class="arch-compare-card mla">
-        <h4>MLA · KV cache / token / layer</h4>
-        <div class="arch-numline">576 <small>values (latent + rope)</small></div>
-        <div class="arch-bigbar"><i id="arch-bar-mla" style="width:1.8%"></i></div>
-        <span class="arch-sub">512 latent + 64 decoupled RoPE</span>
+      <div class="arch-compare-card model">
+        <h4 id="arch-model-cache-title">MLA · KV cache / token / layer</h4>
+        <div class="arch-numline"><span id="arch-model-count">576</span> <small>values</small></div>
+        <div class="arch-bigbar"><i id="arch-bar-model"></i></div>
+        <span class="arch-sub" id="arch-model-cache-sub">512 latent + 64 decoupled RoPE</span>
       </div>
     </div>
-    <div class="arch-savings">
-      In this simplified view MLA stores <b>~57×</b> fewer cached values per token. The DeepSeek-V2 paper reports a
-      <b>93.3%</b> KV cache reduction and up to <b>5.76×</b> higher generation throughput.
-    </div>
+    <div class="arch-savings" id="arch-savings"></div>
   </section>
 
   <!-- ============================ NOTES ============================ -->
@@ -218,21 +189,24 @@ description: An interactive walk through the prefill stage of a DeepSeek-V2 styl
         <p>Every prompt token is projected and attended to in one pass. The lower-triangular heatmap is the causal mask: position <code>i</code> can only see positions <code>≤ i</code>.</p>
       </div>
       <div class="arch-note">
-        <div class="nn">MLA</div>
-        <h3>Compress once, expand per head</h3>
-        <p>Instead of caching a full K and V for every head, DeepSeek-V2 caches the low-rank latent <code>c</code> and a small decoupled RoPE key. K and V are reconstructed with <code>W<sup>UK</sup></code>, <code>W<sup>UV</sup></code>.</p>
+        <div class="nn">kv cache</div>
+        <h3>Compress or share</h3>
+        <p>MLA caches a 512-dim latent (+ 64 RoPE dims) and rebuilds K/V on demand. GQA just keeps fewer KV heads and shares them across all query heads. Both cut the per-token cache that dominates long-context memory.</p>
       </div>
       <div class="arch-note">
-        <div class="nn">MoE</div>
-        <h3>Sparse activation</h3>
-        <p>A router picks 6 of 160 experts per token. The grid shows which experts fire — different tokens take different paths through the same block.</p>
+        <div class="nn">ffn vs moe</div>
+        <h3>Dense vs sparse</h3>
+        <p>A dense FFN computes every unit for every token. MoE models keep many small experts and route each token to just a few — capacity grows, FLOPs per token stay flat.</p>
       </div>
     </div>
   </section>
 
   <p class="arch-foot">
     Weights in this demo are illustrative and deterministic — they are not the outputs of a real model.
-    Architecture numbers follow <a href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noopener">DeepSeek-V2</a>.
+    Architecture numbers follow <a href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noopener">DeepSeek-V2</a>,
+    <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noopener">DeepSeek-V3</a>,
+    <a href="https://arxiv.org/abs/2407.21783" target="_blank" rel="noopener">Llama 3</a> and
+    <a href="https://arxiv.org/abs/2401.04088" target="_blank" rel="noopener">Mixtral</a>.
   </p>
 
   <div id="arch-tooltip" class="arch-tooltip"></div>
