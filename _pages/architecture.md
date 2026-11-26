@@ -126,7 +126,7 @@ description: Watch a prompt crawl through the DeepSeek-V2 transformer block, wei
         </div>
         <div class="arch-note">
           <div class="nn">why it matters</div>
-          <p style="font-size:12px">Softmax weights from <code>Q·Kᵀ</code> multiply <code>V</code>. MLA reconstructs K/V from a cached 512-dim latent; GQA simply keeps fewer KV heads. Both shrink the cache that limits long-context decoding.</p>
+          <p style="font-size:12px">Softmax weights from <code>Q·Kᵀ/√d</code> multiply <code>V</code>; <code>W_O</code> projects the concatenated heads back to the model dim and <code>⊕</code> adds the residual <code>hₜ</code>. MLA caches only the 512-dim latent and rebuilds K/V on the fly through <code>W_UK</code>/<code>W_UV</code>.</p>
         </div>
       </div>
     </div>
@@ -136,7 +136,7 @@ description: Watch a prompt crawl through the DeepSeek-V2 transformer block, wei
   <section class="arch-panel">
     <div class="arch-panel-head">
       <div class="arch-panel-title"><span class="arch-num">4</span><h2 id="arch-ffn-title">Feed-forward — dense FFN or sparse MoE</h2></div>
-      <span class="arch-sub">the router gates 160 experts and picks the top-6 for each token</span>
+      <span class="arch-sub">RMSNorm → router → top-6 experts → gate-weighted sum → residual</span>
     </div>
     <div id="arch-ffn-flow" class="arch-flow"></div>
     <span id="arch-ffn-status" class="arch-status"></span>

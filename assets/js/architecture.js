@@ -47,7 +47,7 @@
       mhaSub: "128 heads × 128 dims × 2",
       flowTitle: "MLA — compress, cache, expand",
       flowFoot: "cache per token: <b>512 + 64</b> values instead of <b>32,768</b> — K and V are rebuilt from the latent on the fly",
-      moeNote: "Only ~21B of 236B parameters fire per token. The shared expert always runs; the router picks 6 more from the 160 routed experts."
+      moeNote: "Only ~21B of 236B parameters fire per token. The router gates 160 experts and keeps the top-6 by gate value; the shared expert always runs. Each expert is itself a SwiGLU stack: 5,120 → 1,536 → 5,120."
     }
   };
 
@@ -183,45 +183,59 @@
   function hideTip() { if (tooltip) tooltip.classList.remove("show"); }
 
   /* ---------- stage & lane definitions ---------- */
-  function io(id, label, color, sub) { return { kind: "io", id: id, label: label, color: color, sub: sub }; }
-  function mx(id, label, shape, color, rows, cols, sub) {
-    return { kind: "matrix", id: id, label: label, shape: shape, color: color, rows: rows, cols: cols, sub: sub };
+  function io(id, label, color, sub, eq) { return { kind: "io", id: id, label: label, color: color, sub: sub, eq: eq }; }
+  function mx(id, label, shape, color, rows, cols, sub, eq) {
+    return { kind: "matrix", id: id, label: label, shape: shape, color: color, rows: rows, cols: cols, sub: sub, eq: eq };
   }
-  function cacheCard(id, label, color, sub) { return { kind: "cache", id: id, label: label, color: color, sub: sub }; }
+  function cacheCard(id, label, color, sub, eq) { return { kind: "cache", id: id, label: label, color: color, sub: sub, eq: eq }; }
   function op(id, symbol, color, sub) { return { kind: "op", id: id, symbol: symbol, color: color, sub: sub }; }
 
   function buildAttnLanes(m) {
     if (m.attn === "mla") {
       return [
         {
-          title: "KV lane · compressed — this is what the cache stores",
+          title: "KV lane · the compressed path — this is what the cache stores",
           stages: [
             io("h1", "hₜ", null, "token · " + m.dModel),
-            mx("wdkv", "W_DKV", m.dModel + " → " + m.kvLatent, "wd", 4, 8, "down-projection"),
-            cacheCard("ckv", "c_KV", "wd", m.kvLatent + " dims · cached"),
-            mx("wuk", "W_UK", m.kvLatent + " → K", "wk", 3, 9, "up-projection"),
+            op("rms1", "RMSNorm", "ink", "ḣ = RMSNorm(hₜ)"),
+            mx("wdkv", "W_DKV", m.dModel + " → " + m.kvLatent, "wd", 4, 8, "down-projection", "c_KV = W_DKV · ḣ"),
+            cacheCard("ckv", "c_KV", "wd", m.kvLatent + " dims · this is the KV cache"),
+            mx("wuk", "W_UK", m.kvLatent + " → K", "wk", 3, 9, "up-projection · head i", "k_C = W_UK,ᵢ · c_KV"),
             io("kout", "K", "wk", m.heads + " heads"),
-            mx("wuv", "W_UV", m.kvLatent + " → V", "wv", 3, 9, "up-projection"),
+            mx("wuv", "W_UV", m.kvLatent + " → V", "wv", 3, 9, "up-projection · head i", "v_C = W_UV,ᵢ · c_KV"),
             io("vout", "V", "wv", m.heads + " heads")
           ]
         },
         {
-          title: "Query lane",
+          title: "Query lane · two-step projection",
           stages: [
             io("h2", "hₜ", null, "token · " + m.dModel),
-            mx("wdq", "W_DQ", m.dModel + " → " + m.qLatent, "wd", 4, 6, "down-projection"),
+            mx("wdq", "W_DQ", m.dModel + " → " + m.qLatent, "wd", 4, 6, "down-projection", "c_Q = W_DQ · hₜ"),
             io("cq", "c_Q", "wd", m.qLatent + " dims"),
-            mx("wuq", "W_UQ", m.qLatent + " → Q", "wq", 3, 9, "up-projection"),
+            mx("wuq", "W_UQ", m.qLatent + " → Q", "wq", 3, 9, "up-projection · head i", "q_C = W_UQ,ᵢ · c_Q"),
             io("qout", "Q", "wq", m.heads + " heads")
           ]
         },
         {
-          title: "Decoupled RoPE lane · carries position, not content",
+          title: "Decoupled RoPE lane · small side vectors that carry position",
           stages: [
+            io("cq2", "c_Q", "wd", m.qLatent + " dims"),
+            mx("wqr", "W_QR", m.qLatent + " → " + m.rope, "wk", 2, 6, "rope query", "q_R = RoPE(W_QR · c_Q)"),
+            op("ropeq", "⊕ RoPE", null, "rotary embedding"),
+            io("qrout", "q_R", "wk", m.rope + " dims"),
             io("h3", "hₜ", null, "token · " + m.dModel),
-            mx("wkr", "W_KR", m.dModel + " → " + m.rope, "wk", 2, 6, "rope key"),
+            mx("wkr", "W_KR", m.dModel + " → " + m.rope, "wk", 2, 6, "rope key", "k_R = RoPE(W_KR · hₜ)"),
             op("ropek", "⊕ RoPE", null, "rotary embedding"),
             io("krout", "k_R", "wk", m.rope + " dims")
+          ]
+        },
+        {
+          title: "Output lane · heads are concatenated, projected back, residual added",
+          stages: [
+            op("concat", "⧉ concat", null, "[q_C|q_R] · [k_C|k_R] · v_C × 128 heads"),
+            op("mha", "MHA", null, "O = softmax(QKᵀ/√d) · V"),
+            mx("wo", "W_O", m.dModel + " → " + m.dModel, "ink", 3, 8, "output projection", "u_t = W_O · O"),
+            op("resadd1", "⊕ + hₜ", null, "residual connection")
           ]
         }
       ];
@@ -268,12 +282,15 @@
     }
     return [
       {
-        title: "Router · gates " + m.experts + " experts, keeps top-" + m.topK,
+        title: "MoE block · RMSNorm → router → top-" + m.topK + " experts → weighted sum → residual",
         stages: [
-          io("fh", "h′", null, "after attention · " + m.dModel),
-          mx("wrouter", "W_router", m.dModel + " → " + m.experts, "wr", 3, 8, "router scores"),
+          io("fu", "uₜ", null, "after attention · " + m.dModel),
+          op("rms2", "RMSNorm", "ink", "stabilises the router input"),
+          mx("wrouter", "W_R", m.dModel + " → " + m.experts, "wr", 3, 8, "router scores", "g = W_R · RMSNorm(uₜ)"),
           op("topk", "top-" + m.topK, "wr", "highest gates win"),
-          op("wsum", "Σ gate·E", "wr", "weighted sum of experts")
+          op("shared", "N_s shared", "wv", m.shared ? "always active, gate = 1" : "no shared expert"),
+          op("wsum", "Σ gᵢ · Eᵢ", "wr", "expert outputs, gate-weighted"),
+          op("resadd2", "⊕ + uₜ", null, "residual connection")
         ]
       }
     ];
@@ -302,6 +319,7 @@
       for (var s = 0; s < st.cols; s++) out.appendChild(make("i"));
       d.appendChild(out);
       if (st.sub) d.appendChild(make("div", "st-sub", st.sub));
+      if (st.eq) d.appendChild(makeEq(st.eq));
       return d;
     }
     if (st.kind === "cache") {
@@ -315,6 +333,7 @@
       line.appendChild(make("span", "st-badge", "cached"));
       c2.appendChild(line);
       if (st.sub) c2.appendChild(make("div", "st-sub", st.sub));
+      if (st.eq) c2.appendChild(makeEq(st.eq));
       return c2;
     }
     if (st.kind === "op") {
@@ -322,7 +341,11 @@
       o.setAttribute("data-stage", st.id);
       if (st.color) o.style.setProperty("--mc", "var(--" + st.color + ")");
       o.appendChild(make("div", "st-symbol", st.symbol));
-      if (st.sub) o.appendChild(make("div", "st-sub", st.sub));
+      if (st.sub) {
+        var osub = make("div", "st-sub");
+        osub.innerHTML = fmt(st.sub);
+        o.appendChild(osub);
+      }
       return o;
     }
     var s2 = make("div", "arch-stage io");
@@ -332,7 +355,14 @@
     l3.innerHTML = fmt(st.label);
     s2.appendChild(l3);
     if (st.sub) s2.appendChild(make("div", "st-sub", st.sub));
+    if (st.eq) s2.appendChild(makeEq(st.eq));
     return s2;
+  }
+
+  function makeEq(txt) {
+    var d = make("div", "st-eq");
+    d.innerHTML = fmt(txt);
+    return d;
   }
 
   function renderLanes(container, lanes) {
