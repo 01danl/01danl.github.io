@@ -28,7 +28,7 @@
   var MODELS = {
     dsv2: {
       name: "DeepSeek-V2",
-      meta: "MLA · MoE",
+      meta: "MLA · MoE 160 · top-6",
       attn: "mla",
       dModel: "5,120",
       heads: 128, kvHeads: 128, headDim: 128,
@@ -48,73 +48,6 @@
       flowTitle: "MLA — compress, cache, expand",
       flowFoot: "cache per token: <b>512 + 64</b> values instead of <b>32,768</b> — K and V are rebuilt from the latent on the fly",
       moeNote: "Only ~21B of 236B parameters fire per token. The shared expert always runs; the router picks 6 more from the 160 routed experts."
-    },
-    dsv3: {
-      name: "DeepSeek-V3",
-      meta: "MLA · MoE",
-      attn: "mla",
-      dModel: "7,168",
-      heads: 128, kvHeads: 128, headDim: 128,
-      kvLatent: "512", qLatent: "1,536", rope: 64,
-      ffn: "moe", experts: 256, topK: 8, shared: true,
-      stats: [
-        ["7,168", "model dim"],
-        ["128", "attention heads"],
-        ["512+64", "KV latent + rope"],
-        ["256", "routed experts"],
-        ["8+1", "active / token"],
-        ["671B / 37B", "total / active"]
-      ],
-      cache: 576, mhaCache: 32768,
-      cacheSub: "512 latent + 64 decoupled RoPE",
-      mhaSub: "128 heads × 128 dims × 2",
-      flowTitle: "MLA — compress, cache, expand",
-      flowFoot: "same MLA trick as V2, scaled up: <b>512 + 64</b> cached values per token instead of <b>32,768</b>",
-      moeNote: "Only ~37B of 671B parameters fire per token. The shared expert always runs; the router picks 8 more from the 256 routed experts."
-    },
-    llama3: {
-      name: "Llama 3 70B",
-      meta: "GQA · dense FFN",
-      attn: "gqa",
-      dModel: "8,192",
-      heads: 64, kvHeads: 8, headDim: 128,
-      ffn: "dense", ffnDim: "28,672",
-      stats: [
-        ["8,192", "model dim"],
-        ["64 / 8", "query / KV heads"],
-        ["2,048", "KV cache / token"],
-        ["28,672", "FFN dim"],
-        ["dense", "feed-forward"],
-        ["70B / 70B", "total / active"]
-      ],
-      cache: 2048, mhaCache: 16384,
-      cacheSub: "8 KV heads × 128 dims × 2",
-      mhaSub: "64 heads × 128 dims × 2",
-      flowTitle: "GQA — full-width queries, shared KV heads",
-      flowFoot: "<b>8</b> KV heads are shared across <b>64</b> query heads — <b>2,048</b> cached values instead of <b>16,384</b>",
-      denseNote: "Llama 3 has no experts: every token flows through the full 8,192 → 28,672 → 8,192 SwiGLU sandwich. That FFN holds most of the block's parameters — exactly what MoE models split up."
-    },
-    mixtral: {
-      name: "Mixtral 8×7B",
-      meta: "GQA · MoE",
-      attn: "gqa",
-      dModel: "4,096",
-      heads: 32, kvHeads: 8, headDim: 128,
-      ffn: "moe", experts: 8, topK: 2, shared: false,
-      stats: [
-        ["4,096", "model dim"],
-        ["32 / 8", "query / KV heads"],
-        ["2,048", "KV cache / token"],
-        ["8", "routed experts"],
-        ["2", "active / token"],
-        ["47B / 13B", "total / active"]
-      ],
-      cache: 2048, mhaCache: 8192,
-      cacheSub: "8 KV heads × 128 dims × 2",
-      mhaSub: "32 heads × 128 dims × 2",
-      flowTitle: "GQA — full-width queries, shared KV heads",
-      flowFoot: "<b>8</b> KV heads shared across <b>32</b> query heads — <b>2,048</b> cached values instead of <b>8,192</b>",
-      moeNote: "Only ~13B of 47B parameters fire per token. No shared expert — the router picks 2 of the 8 experts per token."
     }
   };
 
@@ -798,8 +731,12 @@
   function selectModel(id, autorun) {
     modelId = id;
     model = MODELS[id];
-    $$(".arch-model").forEach(function (b) {
-      b.classList.toggle("active", b.getAttribute("data-model") === id);
+    if (el.selectName) el.selectName.textContent = model.name;
+    if (el.selectMeta) el.selectMeta.textContent = model.meta;
+    $$(".arch-option").forEach(function (o) {
+      var on = o.getAttribute("data-model") === id;
+      o.classList.toggle("selected", on);
+      o.setAttribute("aria-selected", on ? "true" : "false");
     });
     renderStats();
     el.flowTitle.textContent = model.flowTitle;
@@ -860,11 +797,37 @@
     tooltip = $("#arch-tooltip");
     if (!el.prompt || !el.flow) return;
 
-    $$(".arch-model").forEach(function (b) {
-      b.addEventListener("click", function () {
-        selectModel(b.getAttribute("data-model"), true);
+    /* model dropdown */
+    el.select = $("#arch-select");
+    el.selectBtn = $("#arch-select-btn");
+    el.selectMenu = $("#arch-select-menu");
+    el.selectName = $("#arch-select-name");
+    el.selectMeta = $("#arch-select-meta");
+
+    function closeSelect() {
+      el.select.classList.remove("open");
+      el.selectMenu.hidden = true;
+      el.selectBtn.setAttribute("aria-expanded", "false");
+    }
+    el.selectBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var open = el.select.classList.toggle("open");
+      el.selectMenu.hidden = !open;
+      el.selectBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.addEventListener("click", function (e) {
+      if (el.select.classList.contains("open") && !el.select.contains(e.target)) closeSelect();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeSelect();
+    });
+    $$(".arch-option").forEach(function (o) {
+      o.addEventListener("click", function () {
+        closeSelect();
+        selectModel(o.getAttribute("data-model"), true);
       });
     });
+
     el.run.addEventListener("click", function () { runTo(5); });
     el.pause.addEventListener("click", function () {
       paused = !paused;

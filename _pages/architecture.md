@@ -4,7 +4,7 @@ title: architecture
 permalink: /architecture/
 nav: true
 nav_order: 2
-description: Pick a model — DeepSeek-V2/V3, Llama 3 70B or Mixtral — and watch a prompt crawl through one transformer block, weight matrix by weight matrix MLA or GQA attention, dense FFN or MoE routing.
+description: Watch a prompt crawl through the DeepSeek-V2 transformer block, weight matrix by weight matrix — the MLA projections, causal attention and MoE routing.
 ---
 
 <link rel="stylesheet" href="{{ '/assets/css/architecture.css' | relative_url }}">
@@ -16,16 +16,26 @@ description: Pick a model — DeepSeek-V2/V3, Llama 3 70B or Mixtral — and wat
     <span class="arch-eyebrow"><span class="dot"></span> llm architecture · interactive lab</span>
     <h1>One transformer block, <em>step by step</em></h1>
     <p class="lede">
-      Choose a model, type a prompt, and watch the first token crawl through the block: every weight matrix fills in
-      row by row — the Q, K, V projections, or the MLA compress → cache → expand pair — then causal attention, then the
-      feed-forward part: a dense SwiGLU sandwich for Llama, a router dispatching to experts for the MoE models.
-      The remaining tokens follow the <strong>same weights</strong> in a parallel batch, exactly like a real prefill.
+      Type a prompt and watch the first token crawl through the DeepSeek-V2 block: every weight matrix fills in
+      row by row — the MLA compress → cache → expand pair — then causal attention, then the router dispatching
+      the token to experts. The remaining tokens follow the <strong>same weights</strong> in a parallel batch,
+      exactly like a real prefill.
     </p>
-    <div class="arch-models" id="arch-models">
-      <button class="arch-model" data-model="dsv2"><b>DeepSeek-V2</b><span>MLA · MoE 160 · top-6</span></button>
-      <button class="arch-model" data-model="dsv3"><b>DeepSeek-V3</b><span>MLA · MoE 256 · top-8</span></button>
-      <button class="arch-model" data-model="llama3"><b>Llama 3 70B</b><span>GQA · dense FFN</span></button>
-      <button class="arch-model" data-model="mixtral"><b>Mixtral 8×7B</b><span>GQA · MoE 8 · top-2</span></button>
+    <div class="arch-select-wrap">
+      <div class="arch-select" id="arch-select">
+        <button type="button" id="arch-select-btn" class="arch-select-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="choose model">
+          <span class="ms-dot"></span>
+          <span class="ms-name" id="arch-select-name">DeepSeek-V2</span>
+          <span class="ms-meta" id="arch-select-meta">MLA · MoE 160 · top-6</span>
+          <svg class="ms-chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.25 6 7.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="arch-select-menu" id="arch-select-menu" role="listbox" aria-label="model" hidden>
+          <button type="button" class="arch-option selected" role="option" aria-selected="true" data-model="dsv2">
+            <span class="opt-row"><span class="opt-name">DeepSeek-V2</span><span class="opt-tick">✓</span></span>
+            <span class="opt-meta">MLA · MoE 160 experts · top-6 · 236B total / 21B active</span>
+          </button>
+        </div>
+      </div>
     </div>
     <div class="arch-stats" id="arch-stats"></div>
   </section>
@@ -126,7 +136,7 @@ description: Pick a model — DeepSeek-V2/V3, Llama 3 70B or Mixtral — and wat
   <section class="arch-panel">
     <div class="arch-panel-head">
       <div class="arch-panel-title"><span class="arch-num">4</span><h2 id="arch-ffn-title">Feed-forward — dense FFN or sparse MoE</h2></div>
-      <span class="arch-sub">dense SwiGLU for Llama · router + top-k experts for DeepSeek and Mixtral</span>
+      <span class="arch-sub">the router gates 160 experts and picks the top-6 for each token</span>
     </div>
     <div id="arch-ffn-flow" class="arch-flow"></div>
     <span id="arch-ffn-status" class="arch-status"></span>
