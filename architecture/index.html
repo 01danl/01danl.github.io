@@ -1,0 +1,120 @@
+<!DOCTYPE html> <html lang="en"> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> <meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"> <meta http-equiv="X-UA-Compatible" content="IE=edge"> <title> architecture | Daniyal Bissenov </title> <meta name="author" content="Daniyal Bissenov"> <meta name="description" content="An interactive walk through the prefill stage of a DeepSeek-V2 style LLM — MLA, causal attention and MoE routing."> <meta name="keywords" content="llm, transformers, attention, positional-encoding, machine-learning, blog"> <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; media-src 'self' https:; frame-src 'self' https:; connect-src 'self' https:;"> <style>
+  :root {
+    --max-content-width: 800px;
+  }
+</style> <link rel="stylesheet" href="/assets/css/tailwind.css?v=50c64c15cbb9fd1ce6056fdb8bcb4b62"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.2.0/css/all.min.css" integrity="sha256-MVopmdyC2tYTiJ8wlktf0uh0v4NgT+vNdyVFepi7Q0c=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/academicons@1.9.5/css/academicons.min.css" integrity="sha256-SzrCOBJbGVFMahewkgjwnApaV2+av1DwMAA+/QGLyZw=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/scholar-icons@1.0.3/css/scholar-icons.css" integrity="sha256-VY3hHVj/hNX3fYG6wtbA6TcKJQl7+FthzGSyIB64klY=" crossorigin="anonymous"> <link defer rel="stylesheet" type="text/css" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Material+Icons&amp;display=swap"> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-github.css?v=591dab5a4e56573bf4ef7fd332894c99" media="" id="highlight_theme_light"> <link rel="shortcut icon" href="data:image/svg+xml,&lt;svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22&gt;&lt;text%20y=%22.9em%22%20font-size=%2290%22&gt;%F0%9F%A7%A0&lt;/text&gt;&lt;/svg&gt;"> <link rel="stylesheet" href="/assets/css/main.css?v=3116ba77db9ee1581d05bb3e86fbf7f1"> <link rel="canonical" href="https://01danl.github.io/architecture/"> <script src="/assets/js/theme.js?v=970de06f8b156c07631f0f0631e3d0d8"></script> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-native.css?v=5847e5ed4a4568527aa6cfab446049ca" media="none" id="highlight_theme_dark"> <script>
+    initTheme();
+  </script> </head> <body class="fixed-top-nav sticky-bottom-footer"> <header> <nav id="navbar" class="navbar navbar-light navbar-expand-sm fixed-top" role="navigation"> <div class="container"> <a class="navbar-brand title font-weight-lighter" href="/"> <span class="font-weight-bold">Daniyal</span> Bissenov </a> <button class="navbar-toggler collapsed navbar-toggler-main" type="button" data-nav-toggle="navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation"> <span class="sr-only">Toggle navigation</span> <span class="icon-bar top-bar"></span> <span class="icon-bar middle-bar"></span> <span class="icon-bar bottom-bar"></span> </button> <div class="collapse navbar-collapse navbar-collapse-main" id="navbarNav"> <ul class="navbar-nav navbar-menu-list flex-nowrap"> <li class="nav-item "> <a class="nav-link" href="/">about </a> </li> <li class="nav-item "> <a class="nav-link" href="/blog/">blog </a> </li> <li class="nav-item active"> <a class="nav-link" href="/architecture/">architecture <span class="sr-only">(current)</span> </a> </li> <li class="nav-item "> <a class="nav-link" href="/projects/">projects </a> </li> <li class="nav-item "> <a class="nav-link" href="/cv/">CV </a> </li> <li class="nav-item"> <button id="search-toggle" type="button" title="Search" aria-label="Open search"> <span class="nav-link">ctrl k <i class="fa-solid fa-magnifying-glass"></i></span> </button> </li> <li class="toggle-container"> <button id="light-toggle" type="button" title="Change theme" aria-label="Change color theme"> <i class="fa-half-sun-moon" id="light-toggle-system"></i> <i class="fa-solid fa-moon" id="light-toggle-dark"></i> <i class="fa-solid fa-sun" id="light-toggle-light"></i> </button> </li> </ul> </div> </div> </nav> <progress id="progress" value="0"> <div class="progress-container"> <span class="progress-bar"></span> </div> </progress> </header> <div class="container mt-5" role="main"> <link rel="stylesheet" href="/assets/css/architecture.css"> <div class="arch-lab"> <section class="arch-hero"> <span class="arch-eyebrow"><span class="dot"></span> LLM architecture · interactive lab</span> <h1>Inside the <em>prefill</em> of DeepSeek-V2</h1> <p class="lede"> Type a prompt and watch it flow through one transformer block. During <strong>prefill</strong> all prompt tokens are processed in parallel: each position builds a compressed latent (MLA), attends causally to everything before it, then gets routed to a handful of experts (MoE). Everything below is animated step by step. </p> <div class="arch-stats"> <div class="arch-stat"> <div class="val">5,120</div> <div class="lbl">model dim <small>d_model</small> </div> </div> <div class="arch-stat"> <div class="val">128</div> <div class="lbl">attention heads</div> </div> <div class="arch-stat"> <div class="val">512</div> <div class="lbl">KV latent <small>d_c</small> </div> </div> <div class="arch-stat"> <div class="val">160</div> <div class="lbl">routed experts</div> </div> <div class="arch-stat"> <div class="val">6 <small>/ token</small> </div> <div class="lbl">active experts</div> </div> <div class="arch-stat"> <div class="val">236B <small>/ 21B</small> </div> <div class="lbl">total / active params</div> </div> </div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">▶</span><h2>Run the prefill</h2> </div> <span class="arch-sub" id="arch-token-count">0 / 12 tokens</span> </div> <div class="arch-controls"> <div class="arch-input-wrap"> <label class="arch-input-label" for="arch-prompt">prompt</label> <textarea id="arch-prompt" class="arch-textarea" spellcheck="false">The capital of France is</textarea> <div class="arch-presets"> <button class="arch-preset" data-prompt="The capital of France is">The capital of France is</button> <button class="arch-preset" data-prompt="Attention is all you need">Attention is all you need</button> <button class="arch-preset" data-prompt="The quick brown fox jumps over the lazy dog">quick brown fox...</button> <button class="arch-preset" data-prompt="def fibonacci(n): return n if n &lt; 2 else fibonacci(n-1) + fibonacci(n-2)">fibonacci code</button> </div> </div> <div> <div class="arch-buttons"> <button id="arch-run" class="arch-btn primary">✦ Run prefill</button> <button id="arch-pause" class="arch-btn ghost">❚❚ Pause</button> <button id="arch-reset" class="arch-btn ghost">↺ Reset</button> </div> <div class="arch-speed" style="margin-top:12px"> <span>speed</span> <input id="arch-speed" type="range" min="0.5" max="3" step="0.1" value="1"> <span class="speed-val" id="arch-speed-val">1.0×</span> </div> <div class="arch-flowchips"> <span class="arch-flowchip" data-phase="1"><b>1</b> tokenize</span> <span class="arch-flowchip" data-phase="2"><b>2</b> MLA</span> <span class="arch-flowchip" data-phase="3"><b>3</b> attention</span> <span class="arch-flowchip" data-phase="4"><b>4</b> MoE</span> <span class="arch-flowchip" data-phase="5"><b>5</b> decode</span> </div> </div> </div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">1</span><h2>Tokenize the prompt</h2> </div> <span class="arch-sub">the prefill sees every token at once</span> </div> <div id="arch-tokens" class="arch-tokenstrip"></div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">2</span><h2>Multi-head Latent Attention</h2> </div> <span class="arch-sub">compress KV into a small latent, expand it only when needed</span> </div> <div class="arch-pipeline"> <div class="arch-node" data-node="h" style="--nc:#e9eefb"> <div class="nt">h<sub>t</sub> </div> <div class="nd">token state<br>d = 5,120</div> </div> <span class="arch-arrow" data-arrow="a1">──▸</span> <div class="arch-node" data-node="down" style="--nc:#a78bfa"> <div class="nt">W<sub>D</sub>↓</div> <div class="nd">down-proj<br>5,120 → 512</div> </div> <span class="arch-arrow" data-arrow="a2">──▸</span> <div class="arch-node" data-node="latent" style="--nc:#a78bfa"> <div class="nt">c<sub>t</sub> </div> <div class="nd">latent KV<br>512 dims · cached</div> </div> <span class="arch-arrow" data-arrow="a3">──▸</span> <div class="arch-node" data-node="upk" style="--nc:#ff6ba9"> <div class="nt">W<sub>UK</sub>↑</div> <div class="nd">up-proj<br>512 → 128×128</div> </div> <span class="arch-arrow" data-arrow="a4">──▸</span> <div class="arch-node" data-node="k" style="--nc:#ff6ba9"> <div class="nt">K<sub>t</sub> </div> <div class="nd">keys<br>128 heads</div> </div> <span class="arch-arrow" data-arrow="a6">──▸</span> <div class="arch-node" data-node="upv" style="--nc:#4ade80"> <div class="nt">W<sub>UV</sub>↑</div> <div class="nd">up-proj<br>512 → V</div> </div> <span class="arch-arrow" data-arrow="a6b">──▸</span> <div class="arch-node" data-node="v" style="--nc:#4ade80"> <div class="nt">V<sub>t</sub> </div> <div class="nd">values<br>128 heads</div> </div> <span class="arch-arrow" data-arrow="a7">──▸</span> <div class="arch-node" data-node="rope" style="--nc:#f9a8d4"> <div class="nt">k<sub>R</sub> ⊕ RoPE</div> <div class="nd">decoupled rope<br>64 dims</div> </div> </div> <div class="arch-pipe-foot"> <span>query path: <b>W<sub>UQ</sub>↑</b> from a 1,536-dim query latent</span> <span>cache per token: <b>512 + 64</b> values instead of <b>32,768</b></span> </div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">3</span><h2>Causal attention</h2> </div> <span class="arch-sub">row = query token, column = key token · upper triangle is masked</span> </div> <div class="arch-attn-wrap"> <div> <div id="arch-heat" class="arch-heat"></div> <div class="arch-legend" style="margin-top:12px"> <span><i style="background:#a78bfa"></i> self (diagonal)</span> <span><i style="background:#38e1ff"></i> previous token</span> <span><i style="background:rgba(255,255,255,0.08)"></i> masked (future)</span> </div> <p class="arch-hint" style="margin-top:10px">Hover a cell to inspect its score. Click a stage chip above to replay up to that point.</p> </div> <div class="arch-attn-side"> <div class="arch-focus-card"> <div class="fc-label">current query</div> <div class="fc-token" id="arch-focus-token">—</div> <div class="fc-label" style="margin-bottom:8px">top attended keys</div> <div id="arch-focus-bars"></div> </div> <div class="arch-note" style="border-color:rgba(56,225,255,.25)"> <div class="nn">why it matters</div> <p style="font-size:12px">Softmax weights are computed from <code>Q·Kᵀ</code>, then multiply <code>V</code>. Because MLA reconstructs K/V from the cached latent, the huge KV cache of standard MHA disappears.</p> </div> </div> </div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">4</span><h2>Mixture of Experts routing</h2> </div> <span class="arch-sub">160 routed experts + 1 shared · top-6 per token</span> </div> <div class="arch-moe-wrap"> <div> <div id="arch-expert-map" class="arch-expert-map"></div> <p class="arch-hint" style="margin-top:10px">Each row is a token, each column an expert. Bright cells are the six experts that token activates.</p> </div> <div class="arch-router"> <div class="arch-note" style="border-color:rgba(251,191,36,.3)"> <div class="nn" style="color:var(--expert)">router · top 6 gates</div> <div id="arch-router-bars" class="arch-router-bars" style="margin-top:10px"></div> </div> <p class="arch-moe-note">Only ~21B of 236B parameters fire per token. The shared expert always runs; the router picks 6 more from the 160 routed experts.</p> </div> </div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">5</span><h2>After prefill → first logits</h2> </div> <span class="arch-sub">the last position predicts the next token; then decode starts with a filled KV cache</span> </div> <div class="arch-decode"> <span class="arch-nexthint">next token →</span> <span id="arch-nexttoken" class="arch-nexttoken"></span> <div id="arch-candidates" class="arch-candidates" style="flex-basis:100%"></div> </div> <div class="arch-compare-grid" style="margin-top:20px"> <div class="arch-compare-card mha"> <h4>standard MHA · KV cache / token / layer</h4> <div class="arch-numline">32,768 <small>values (K + V)</small> </div> <div class="arch-bigbar"><i id="arch-bar-mha" style="width:100%"></i></div> <span class="arch-sub">128 heads × 128 dims × 2</span> </div> <div class="arch-compare-card mla"> <h4>MLA · KV cache / token / layer</h4> <div class="arch-numline">576 <small>values (latent + rope)</small> </div> <div class="arch-bigbar"><i id="arch-bar-mla" style="width:1.8%"></i></div> <span class="arch-sub">512 latent + 64 decoupled RoPE</span> </div> </div> <div class="arch-savings"> In this simplified view MLA stores <b>~57×</b> fewer cached values per token. The DeepSeek-V2 paper reports a <b>93.3%</b> KV cache reduction and up to <b>5.76×</b> higher generation throughput. </div> </section> <section class="arch-panel"> <div class="arch-panel-head"> <div class="arch-panel-title"> <span class="arch-num">i</span><h2>What to look for</h2> </div> </div> <div class="arch-notes-grid"> <div class="arch-note"> <div class="nn">prefill</div> <h3>Parallel, not sequential</h3> <p>Every prompt token is projected and attended to in one pass. The lower-triangular heatmap is the causal mask: position <code>i</code> can only see positions <code>≤ i</code>.</p> </div> <div class="arch-note"> <div class="nn">MLA</div> <h3>Compress once, expand per head</h3> <p>Instead of caching a full K and V for every head, DeepSeek-V2 caches the low-rank latent <code>c</code> and a small decoupled RoPE key. K and V are reconstructed with <code>W<sup>UK</sup></code>, <code>W<sup>UV</sup></code>.</p> </div> <div class="arch-note"> <div class="nn">MoE</div> <h3>Sparse activation</h3> <p>A router picks 6 of 160 experts per token. The grid shows which experts fire — different tokens take different paths through the same block.</p> </div> </div> </section> <p class="arch-foot"> Weights in this demo are illustrative and deterministic — they are not the outputs of a real model. Architecture numbers follow <a href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noopener">DeepSeek-V2</a>. </p> <div id="arch-tooltip" class="arch-tooltip"></div> </div> <script src="/assets/js/architecture.js"></script> </div> <footer class="sticky-bottom mt-5" role="contentinfo"> <div class="container"> © Copyright 2026 Daniyal Bissenov. Powered by <a href="https://jekyllrb.com/" target="_blank" rel="external nofollow noopener">Jekyll</a> with <a href="https://github.com/alshedivat/al-folio" rel="external nofollow noopener" target="_blank">al-folio</a> theme. Hosted by <a href="https://pages.github.com/" target="_blank" rel="external nofollow noopener">GitHub Pages</a>. </div> </footer> <script>
+  window.alFolio = {
+    compatBootstrap: false
+  };
+</script> <script src="/assets/js/nav-toggle.js?v=141bd79a73ebc0f0b6ea58e440ae79fc"></script> <script defer src="https://cdn.jsdelivr.net/npm/masonry-layout@4.2.2/dist/masonry.pkgd.min.js" integrity="sha256-Nn1q/fx0H7SNLZMQ5Hw5JLaTRZp0yILA/FRexe19VdI=" crossorigin="anonymous"></script> <script defer src="https://cdn.jsdelivr.net/npm/imagesloaded@5.0.0/imagesloaded.pkgd.min.js" integrity="sha256-htrLFfZJ6v5udOG+3kNLINIKh2gvoKqwEhHYfTTMICc=" crossorigin="anonymous"></script> <script defer src="/assets/js/masonry.js?v=e49affc7bd2646f6acdad1dbe02c2359" type="text/javascript"></script> <script defer type="text/javascript" id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" integrity="sha256-MASABpB4tYktI2Oitl4t+78w/lyA+D7b/s9GEP0JOGI=" crossorigin="anonymous"></script> <script src="/assets/al_math/js/mathjax-setup.js"></script> <script src="/assets/js/tooltips-setup.js?v=fe487e99db6c43751e6e7bdb2d6a0611"></script> <script src="/assets/js/no_defer.js?v=53b1b1a645525975c963ce8bf8bfefcf"></script> <script defer src="/assets/js/common.js?v=87baac90f765f2f3362dcf6aaf312a8a"></script> <script defer src="/assets/js/copy_code.js?v=c8a01c11a92744d44b093fc3bda915df" type="text/javascript"></script> <script defer src="/assets/js/jupyter_new_tab.js?v=896d254890d9b47f0281f63bfccf0dee"></script> <script async src="https://d1bxh8uas1mnw7.cloudfront.net/assets/embed.js"></script> <script async src="https://badge.dimensions.ai/badge.js"></script> <script defer src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous"></script> <script defer src="/assets/al_img_tools/js/zoom.js"></script> <script defer src="/assets/js/progress-bar.js?v=499464c5c63ced6cf7ad62509f1e2610" type="text/javascript"></script> <script src="https://cdn.jsdelivr.net/npm/vanilla-back-to-top@7.2.1/dist/vanilla-back-to-top.min.js" integrity="sha256-uMJJ3EoTyfRBoTbR+lrfu1uRQ87RZG8AR3cVNuQVeFg=" crossorigin="anonymous"></script> <script>
+    addBackToTop();
+  </script> <script type="module" src="/assets/al_search/js/search/ninja-keys.min.js"></script> <ninja-keys hidebreadcrumbs noautoloadmdicons placeholder="Type to start searching"></ninja-keys> <script src="/assets/al_search/js/search-setup.js"></script> <script>
+// get the ninja-keys element
+const ninja = document.querySelector('ninja-keys');
+
+// add the home and posts menu items
+ninja.data = [{
+    id: "nav-about",
+    title: "about",
+    section: "Navigation",
+    handler: () => {
+      window.location.href = "/";
+    },
+  },{id: "nav-blog",
+          title: "blog",
+          description: "",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/blog/";
+          },
+        },{id: "nav-architecture",
+          title: "architecture",
+          description: "An interactive walk through the prefill stage of a DeepSeek-V2 style LLM — MLA, causal attention and MoE routing.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/architecture/";
+          },
+        },{id: "nav-projects",
+          title: "projects",
+          description: "Things I build while learning.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/projects/";
+          },
+        },{id: "nav-cv",
+          title: "CV",
+          description: "",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/cv/";
+          },
+        },{id: "post-rope-from-scratch",
+        
+          title: "RoPE from scratch",
+        
+        description: "Rotary positional embeddings explained with one formula, one picture and a few lines of PyTorch.",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/rope-from-scratch/";
+          
+        },
+      },{
+        id: 'social-email',
+        title: 'email',
+        section: 'Socials',
+        handler: () => {
+          window.open("mailto:%64%61%6E%69%79%61%6C.%62%69%73%73%65%6E%6F%76@%67%6D%61%69%6C.%63%6F%6D", "_blank");
+        },
+      },{
+        id: 'social-github',
+        title: 'GitHub',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://github.com/01danl", "_blank");
+        },
+      },{
+        id: 'social-x',
+        title: 'X',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://twitter.com/daniyalbissenov", "_blank");
+        },
+      },{
+        id: 'social-rss',
+        title: 'RSS Feed',
+        section: 'Socials',
+        handler: () => {
+          window.open("/feed.xml", "_blank");
+        },
+      },{
+      id: 'light-theme',
+      title: 'Change theme to light',
+      description: 'Change the theme of the site to Light',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("light");
+      },
+    },
+    {
+      id: 'dark-theme',
+      title: 'Change theme to dark',
+      description: 'Change the theme of the site to Dark',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("dark");
+      },
+    },
+    {
+      id: 'system-theme',
+      title: 'Use system default theme',
+      description: 'Change the theme of the site to System Default',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("system");
+      },
+    },];
+
+</script> <script src="/assets/al_search/js/shortcut-key.js"></script> </body> </html>
