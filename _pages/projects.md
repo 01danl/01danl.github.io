@@ -4,7 +4,7 @@ title: projects
 permalink: /projects/
 description: Things I build while learning.
 nav: true
-nav_order: 2
+nav_order: 3
 horizontal: false
 ---
 
